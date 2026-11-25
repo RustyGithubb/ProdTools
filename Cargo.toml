@@ -1,0 +1,15 @@
+[package]
+name = "prodtools"
+version = "0.1.0"
+edition = "2024"
+# Version minimale de Rust : imposée par egui / eframe 0.37 (même socle que WorkTable).
+rust-version = "1.95"
+description = "Suivi humain de la production des projets de jeux : congés, absences, follow ups, documents"
+
+[dependencies]
+eframe = { version = "0.37.0", features = ["glow"] }
+serde = { version = "1.0.229", features = ["derive"] }
+
+[profile.release]
+# Exécutable plus petit (symboles de débogage retirés).
+strip = true
