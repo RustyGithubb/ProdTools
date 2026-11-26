@@ -12,6 +12,7 @@ use crate::net::Net;
 
 /// Clé de la demande d'accès HyperPlanning.
 const HPP_ACCESS: &str = "hppAccess";
+use crate::documents::{Documents, Opened};
 use crate::panels::account::{self, AccountPanel};
 use crate::panels::admin::{self, AdminPanel};
 use crate::panels::justificatif::{self, Justificatif};
@@ -19,9 +20,10 @@ use crate::panels::project_settings::{self, ProjectSettings};
 use crate::panels::request_form::{self, RequestForm};
 use crate::planning::{self, Planning};
 use crate::projects::{self, Projects, role_label};
+use crate::reader::Reader;
 use crate::screens::dashboard;
 use crate::screens::validation::Validation;
-use crate::screens::{new_project, picker};
+use crate::screens::{documents, new_project, picker};
 use crate::session::{Session, State};
 use crate::sidebar::{self, Bottom, Nav};
 use crate::theme;
@@ -57,6 +59,11 @@ struct Conn {
     photos: Photos,
     /// HyperPlanning (Follow ups).
     hpp: Hpp,
+    /// Onglet Documents : données et état de l'écran.
+    documents: Documents,
+    documents_screen: documents::DocumentsScreen,
+    /// Liseuse plein écran (PDF magazine, aperçu d'image).
+    reader: Reader,
     /// Identité relue (`whoami`) à appliquer à la session.
     new_me: Option<Whoami>,
 }
@@ -125,6 +132,9 @@ impl eframe::App for ProdToolsApp {
                             planning: Planning::default(),
                             photos: Photos::default(),
                             hpp: Hpp::default(),
+                            documents: Documents::default(),
+                            documents_screen: Default::default(),
+                            reader: Reader::default(),
                             new_me: None,
                         }
                     });
@@ -248,7 +258,7 @@ impl Conn {
                 }
                 continue;
             }
-            if self.projects.handle(&key, &result) {
+            if self.projects.handle(&key, &result) || self.documents.handle(self.net.ctx(), &key, &result) {
                 continue;
             }
             if key == planning::KEY {
@@ -333,6 +343,13 @@ impl Conn {
             let (du, au) = (push.du.format("%Y-%m-%d").to_string(), push.au.format("%Y-%m-%d").to_string());
             self.net.request("pushFollowUps", "pushFollowUps", serde_json::json!({ "id": push.project, "du": du, "au": au, "seances": push.seances }));
         }
+        // Documents : miniatures, envois, téléchargements finis (même hors de l'onglet).
+        let ctx = self.net.ctx().clone();
+        match self.documents.poll(&ctx, &self.net) {
+            Some(Opened::Pdf(path, nom)) => self.reader.open_pdf(&ctx, path, nom),
+            Some(Opened::Image(path, nom)) => self.reader.open_image(&ctx, path, nom),
+            None => {}
+        }
     }
 
     /// Ouvre le projet `id` sur son tableau de bord (un seul appel : `ouvrirProjet`).
@@ -398,7 +415,12 @@ impl Conn {
                         }
                     }
                     Tab::Documents => {
-                        widgets::chrome::empty_state(ui, "Documents : étape 10.", "");
+                        self.documents.tick(&self.net, &id);
+                        match documents::show(ui, &mut self.documents_screen, &mut self.documents, &self.net) {
+                            Some(Opened::Pdf(path, nom)) => self.reader.open_pdf(ui.ctx(), path, nom),
+                            Some(Opened::Image(path, nom)) => self.reader.open_image(ui.ctx(), path, nom),
+                            None => {}
+                        }
                     }
                     Tab::Validation => self.validation.show(ui, d, &self.net),
                 }
@@ -406,6 +428,8 @@ impl Conn {
                 self.request_form.show(ui.ctx(), d, restant, &self.net);
                 let demandes = mine.map(|m| m.demandes.as_slice()).unwrap_or(&[]);
                 self.justificatif.show(ui.ctx(), d, demandes, &self.net);
+                // Liseuse : au-dessus de tout le reste.
+                self.reader.show(ui.ctx());
             }
         }
         error_line(ui, &self.projects.error);

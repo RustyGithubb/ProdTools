@@ -18,7 +18,6 @@ pub struct Person {
     pub email: String,
     pub nom: String,
     pub photo: String,
-    pub role: String,
 }
 
 #[derive(Clone, Deserialize)]
@@ -63,7 +62,7 @@ pub struct Data {
 struct Index {
     /// corps → jour (« AAAA-MM-JJ ») → séances triées par heure (positions dans `followups`).
     followups: HashMap<String, HashMap<String, Vec<usize>>>,
-    /// e-mail → événements (positions dans `events`).
+    /// jour (« AAAA-MM-JJ ») → événements qui le couvrent (positions dans `events`).
     events: HashMap<String, Vec<usize>>,
 }
 
@@ -78,8 +77,18 @@ impl Data {
             let day = f.debut.get(..10).unwrap_or_default().to_string();
             index.followups.entry(f.corps.clone()).or_default().entry(day).or_default().push(i);
         }
-        for (i, e) in self.events.iter().enumerate() {
-            index.events.entry(e.email.clone()).or_default().push(i);
+        // Chaque événement est rangé sous chacun de ses jours, limités aux 14 jours chargés.
+        let parse = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+        if let Some(first) = parse(&self.du) {
+            let last = first + Days::days(13);
+            for (i, e) in self.events.iter().enumerate() {
+                let (Some(debut), Some(fin)) = (parse(&e.debut), parse(&e.fin)) else { continue };
+                let mut d = debut.max(first);
+                while d <= fin.min(last) {
+                    index.events.entry(d.format("%Y-%m-%d").to_string()).or_default().push(i);
+                    d += Days::days(1);
+                }
+            }
         }
         self.index = index;
     }
@@ -90,14 +99,9 @@ impl Data {
         idx.iter().map(|&i| &self.followups[i])
     }
 
-    /// Nombre de séances du corps `corps` le jour `day`.
-    pub fn followups_count(&self, corps: &str, day: &str) -> usize {
-        self.index.followups.get(corps).and_then(|d| d.get(day)).map_or(0, Vec::len)
-    }
-
-    /// Événements (congés, absences) de `email`.
-    pub fn events_of<'a>(&'a self, email: &str) -> impl Iterator<Item = &'a Event> + 'a {
-        let idx = self.index.events.get(email).map(Vec::as_slice).unwrap_or(&[]);
+    /// Événements (congés, absences) qui couvrent le jour `day`.
+    pub fn events_on<'a>(&'a self, day: &str) -> impl Iterator<Item = &'a Event> + 'a {
+        let idx = self.index.events.get(day).map(Vec::as_slice).unwrap_or(&[]);
         idx.iter().map(|&i| &self.events[i])
     }
 }
@@ -115,11 +119,6 @@ pub struct FollowUp {
 }
 
 impl Event {
-    /// L'événement couvre-t-il ce jour (« AAAA-MM-JJ ») ?
-    pub fn covers(&self, day: &str) -> bool {
-        self.debut.as_str() <= day && day <= self.fin.as_str()
-    }
-
     /// Validé (barre pleine) ou en attente (barre hachurée) ?
     pub fn confirmed(&self) -> bool {
         matches!(self.statut.as_str(), "acceptee" | "connue" | "a_justifier" | "justifiee")
@@ -217,7 +216,9 @@ mod tests {
         d.build_index();
         let art: Vec<&str> = d.followups_on("art", "2026-11-23").map(|f| f.matiere.as_str()).collect();
         assert_eq!(art, ["A", "B"]);
-        assert_eq!(d.followups_count("prog", "2026-11-23"), 0);
-        assert_eq!(d.events_of("a@x").count(), 1);
+        assert_eq!(d.followups_on("prog", "2026-11-23").count(), 0);
+        // Congé du 23 au 24 : rangé sous les deux jours.
+        assert_eq!(d.events_on("2026-11-24").count(), 1);
+        assert_eq!(d.events_on("2026-11-25").count(), 1);
     }
 }

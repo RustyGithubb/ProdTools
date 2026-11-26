@@ -75,17 +75,18 @@ App ProdTools (Rust) ────┘        vérifie jeton → e-mail → rôle 
 7. ✅ Validation : onglet admin, commentaire, e-mail.
 8. ✅ Tableau de bord : absents du jour, planning 2 semaines, compteur.
 9. (en test) Follow ups HPP : service web (compte ProdTools), classes + matières → Prog/Art/Design, récupéré par les apps sur le réseau de l'école.
-10. Documents : bandes, listes, miniatures, cache.
-11. Liseuse PDF magazine.
+10. (en test) Documents : bandes, listes, miniatures, cache.
+11. (en test) Liseuse PDF magazine (moteur PDF de Windows, `Windows.Data.Pdf`), aperçu d'image.
 
 ## Carte du code (src/)
+- ../build.rs : intègre l'identifiant OAuth à l'exécutable (variables `PRODTOOLS_OAUTH_ID` / `PRODTOOLS_OAUTH_SECRET`, sinon `data/google_oauth.json` ; compilation arrêtée s'il manque)
 - main.rs : démarrage (fenêtre sans cadre Windows)
 - app.rs : boucle principale structurée comme WorkTable : contenu (marge gauche `CONTENT_LEFT_INSET`), barre verticale, pilule du bas, pilule Compte, panneaux, barre de titre ; en-tête de projet (sur-titre = nom du projet, titre = onglet) ; `Tab` (Tableau de bord, Documents, Validation)
 - sidebar.rs : barre verticale en pilule (logo « PT » tournant = choix du projet, onglets, pastille « à traiter » sur Validation), pilule du bas (⚙ Paramètres du projet, 🛡 Administration), pilule Compte ; icônes vectorielles animées (repris de WorkTable)
 - titlebar.rs : barre de titre intégrée (déplacement, réduire / agrandir / fermer, redimensionnement), reprise de WorkTable
 - liquid.rs : surlignage « liquide » de la sélection (repris de WorkTable, réglages fixes)
 - hyperplanning.rs : client SOAP HyperPlanning LECTURE SEULE (repris de WorkTable), fil d'arrière-plan `Hpp` (classes, matières, séances via `CoursPromotionEntre2Dates`), accès reçu du script (mémoire seulement), récupération au plus 1×/h par période, test réel `cargo test live_m4_ga -- --ignored`
-- google_auth.rs : OAuth de bureau (loopback + PKCE, `openid email profile`), identifiant dans `data/google_oauth.json`, jeton de rafraîchissement dans le Gestionnaire d'identification Windows (`ProdTools`)
+- google_auth.rs : OAuth de bureau (loopback + PKCE, `openid email profile`), identifiant intégré à la compilation (`Config::embedded`, voir build.rs), jeton de rafraîchissement dans le Gestionnaire d'identification Windows (`ProdTools`)
 - backend.rs : client de la Web App (`call`, `whoami`), redirection 302 suivie en GET
 - session.rs : état de connexion (reconnexion silencieuse au lancement, connexion navigateur), en arrière-plan
 - avatar.rs : pastille du compte (photo Google en cache `data/cache/` ou initiales) ; `Photos` (photos des autres comptes) ; `name_from_email`
@@ -99,10 +100,15 @@ App ProdTools (Rust) ────┘        vérifie jeton → e-mail → rôle 
 - panels/admin.rs : panneau « Administration » (Masters, pilule du bas 🛡) : Masters (donner, retirer = fondateur, renoncer), matrice par défaut, journal filtrable
 - panels/request_form.rs : dépôt congé / absence / absence pour un étudiant (calendrier intégré, demi-journée, règlement)
 - panels/justificatif.rs : dépôt d'un justificatif (absence concernée, fichier PDF/JPG/PNG ≤ 20 Mo, base64)
-- screens/dashboard.rs : tableau de bord (en haut : absents du jour + boutons de dépôt à gauche, carte du compteur « N +B » à droite ; en bas : grand planning qui remplit la hauteur visible ; Mes demandes repliable)
-- planning.rs : données du planning (10 jours ouvrés, décalage en semaines, relu toutes les 60 s ou après un changement ; index séances / événements calculé à la réception ; `expect` à l'ouverture d'un projet)
+- screens/dashboard.rs : tableau de bord (en haut : absents du jour + boutons de dépôt à gauche, carte du compteur « N +B » à droite ; en bas : grand planning d'une semaine qui remplit la hauteur visible, légende congés / absences / corps ; Mes demandes repliable)
+- planning.rs : données du planning (10 jours ouvrés, décalage en semaines, relu toutes les 60 s ou après un changement ; index calculé à la réception : séances par corps et par jour, événements par jour ; `expect` à l'ouverture d'un projet)
 - widgets/chrome.rs : composants DA de WorkTable (`page_header_with`, `header_badge`, `section_title`, `card`, `empty_state`, `segmented` avec pastille liquide)
-- widgets/planning.rs : grille du planning (hauteur minimale répartie entre les membres, lignes Follow ups avec toutes les séances du jour, barres libellées pleines / hachurées, demi-journées, fériés)
+- widgets/planning.rs : grille horaire d'une semaine façon HyperPlanning (08h–19h, une colonne par jour ; bande « Absents » avec pastilles congé / absence pleines ou hachurées ; séances en blocs à l'heure exacte, couleur du corps, chevauchements côte à côte ; fériés, colonne du jour, trait « maintenant »)
+- documents.rs : données de l'onglet Documents (bandes, droits par bande, miniatures par paquets + cache `data/cache/thumbs/`, téléchargement + cache `data/cache/docs/`, ajout / suppression, listes) ; `Opened` (PDF / image) vers la liseuse, autres fichiers → appli Windows
+- screens/documents.rs : onglet Documents (une carte par bande, vignettes qui défilent horizontalement, création / renommage / ordre / suppression de listes, confirmations)
+- reader/mod.rs : liseuse plein écran sur fond flouté (PDF en doubles pages façon magazine, couverture seule, clavier / clic / ‹ ›, pages chargées autour de la double page affichée ; aperçu d'image)
+- reader/pdf.rs : rendu des pages PDF dans un fil dédié (Windows.Data.Pdf → PNG temporaire → texture) ; test réel `windows_renders_a_page`
+- reader/flip.rs : dessin des pages (page qui tourne en maillage texturé avec perspective et ombrage, ombres de reliure et portées)
 - screens/validation.rs : onglet Validation (à traiter / toutes, décisions + commentaire, ouverture des justificatifs via `open`)
 - calendar.rs : champ de date avec calendrier intégré (pas de popup)
 - requests.rs : demandes (`Request`, `Mine`), libellés de statut, période, jours
@@ -115,9 +121,10 @@ App ProdTools (Rust) ────┘        vérifie jeton → e-mail → rôle 
 - Registre.js : `setup()` (à lancer une fois), Sheet Registre (Masters, Projets, Journal), `globalRole_`, `journal_` ; mémoire d'une seule exécution (`memo_get_`, `projectSs_`, `oublier_` après toute écriture du Registre)
 - Actions.js : table des actions `actions_()` (fonction, pas constante : fichiers évalués un par un), `whoami`, `testWhoami()` pour l'éditeur
 - Projets.js : `ouvrirProjet` (détail + mes demandes + planning en un appel, mêmes contrôles d'accès), `listProjects`, `createProject` (dossier, Sheet + onglet Options, Forms Congé/Absence), `getProject` ; rôles `admin` / `lead` / `membre` dans Registre › Membres. Création : Masters + Admins d'au moins un projet
-- Droits.js : catalogue `DROITS_` (verrouillés Admin : gerer_membres, gerer_droits), matrice par défaut (Registre › Droits), surcharges (Sheet projet › Droits), `effectiveRights_`, `requireRight_`, `setOverride`/`resetOverride`. Projets.js : `updateMembers` (garde au moins un Admin), `updateOptions`
+- Droits.js : catalogue `DROITS_` (verrouillés Admin : gerer_membres, gerer_droits, creer_listes), matrice par défaut (Registre › Droits), surcharges (Sheet projet › Droits), `effectiveRights_`, `requireRight_`, `setOverride`/`resetOverride`. Projets.js : `updateMembers` (garde au moins un Admin), `updateOptions`
 - Admin.js : `adminOverview`, `grantMaster`, `revokeMaster` (fondateur), `renounceMaster`, `setDefaultRight`, `getJournal`
 - Demandes.js : onglet Demandes du projet ; jours ouvrés hors fériés français (`countDays_`, `feries_`) ; `deposer` (quota vérifié), `saisirAbsence`, `deposerJustificatif`, `mesDemandes` ; Forms : déclencheur `onProdToolsForm`, `installerDeclencheurs()` (à lancer à la main)
 - Validation.js : `listDemandes`, `traiter` (TRANSITIONS : `decisionsFor_`, refus = commentaire obligatoire, e-mail `MailApp`), `getJustificatif`, modèle d'e-mail `getMailSettings`/`setMailSettings` (fondateur)
 - Planning.js : Registre › Comptes (nom, photo, via `whoami`), jours en plus (Sheet projet › Bonus, `addBonus`/`removeBonus`), `compteurs_` (bonus consommés en premier), `planning` (membres, événements sans motif, absents du jour, fériés)
+- Documents.js : bandes (`commun` = dossier Commun, `c:<id>` = listes communes Registre › Listes, `projet` = dossier Documents du projet, `p:<id>` = listes du projet Sheet › Listes) ; `listDocuments`, `getThumbnails` (paquets de 12), `getDocument` (fichiers Google exportés en PDF), `uploadDocument` / `deleteDocument` (corbeille), `createList` / `renameList` / `deleteList` / `moveList` ; un fichier n'est servi que s'il est dans le dossier de la bande ; lien du « Règlement… » de Commun ajouté aux Forms (`majReglement_`)
 - HyperPlanning.js : accès HPP (propriétés HPP_URL/LOGIN/PASSWORD, Masters ; `getHppAccess` pour les membres), config Follow ups (onglet FollowUps_config, droit `choisir_matieres`), `pushFollowUps` (onglet FollowUps, envoyé par les apps), `followUps_` pour `planning`

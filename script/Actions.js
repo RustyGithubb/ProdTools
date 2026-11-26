@@ -40,6 +40,15 @@ function actions_() {
     getFollowConfig: getFollowConfig_,
     setFollowConfig: setFollowConfig_,
     pushFollowUps: pushFollowUps_,
+    listDocuments: listDocuments_,
+    getThumbnails: getThumbnails_,
+    getDocument: getDocument_,
+    uploadDocument: uploadDocument_,
+    deleteDocument: deleteDocument_,
+    createList: createList_,
+    renameList: renameList_,
+    deleteList: deleteList_,
+    moveList: moveList_,
   };
 }
 

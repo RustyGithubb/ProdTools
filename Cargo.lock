@@ -2775,6 +2775,7 @@ dependencies = [
  "ureq",
  "urlencoding",
  "webbrowser",
+ "windows",
 ]
 
 [[package]]

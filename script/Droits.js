@@ -16,6 +16,7 @@ const DROITS_ = [
   { key: 'voir_validation', label: 'Voir l\'onglet Validation', locked: false },
   { key: 'choisir_matieres', label: 'Choisir les matières HPP', locked: false },
   { key: 'gerer_documents', label: 'Gérer les documents du projet', locked: false },
+  { key: 'creer_listes', label: 'Créer, renommer, ordonner les listes de documents', locked: true },
   { key: 'voir_justificatifs', label: 'Voir les justificatifs des autres', locked: false },
   { key: 'deposer', label: 'Déposer congé / absence / justificatif', locked: false },
 ];

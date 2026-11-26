@@ -153,13 +153,15 @@ fn counter(ui: &mut egui::Ui, c: &Compteur, height: f32) {
 
 fn planning_card(ui: &mut egui::Ui, plan: &mut Planning, photos: &mut Photos, net: &Net, bottom: f32) {
     widgets::chrome::card(ui, |ui| {
-        let days = planning::days(plan.offset);
+        // Une semaine à la fois (les 5 premiers jours ouvrés de la période chargée).
+        let all = planning::days(plan.offset);
+        let days = &all[..5];
         ui.horizontal(|ui| {
             ui.label(widgets::chrome::section_title("Planning"));
             if ui.small_button("‹").on_hover_text("Semaine précédente").clicked() {
                 plan.shift(net, -1);
             }
-            ui.label(format!("{} → {}", days[0].format("%d/%m"), days[days.len() - 1].format("%d/%m/%Y")));
+            ui.label(format!("{} → {}", days[0].format("%d/%m"), days[4].format("%d/%m/%Y")));
             if ui.small_button("›").on_hover_text("Semaine suivante").clicked() {
                 plan.shift(net, 1);
             }
@@ -170,6 +172,9 @@ fn planning_card(ui: &mut egui::Ui, plan: &mut Planning, photos: &mut Photos, ne
                 legend(ui, "Absence", "absence", true);
                 legend(ui, "Congé", "conge", true);
                 legend(ui, "En attente", "conge", false);
+                for corps in ["design", "art", "prog"] {
+                    corps_legend(ui, corps);
+                }
             });
         });
         if let Some(e) = &plan.error {
@@ -178,7 +183,7 @@ fn planning_card(ui: &mut egui::Ui, plan: &mut Planning, photos: &mut Photos, ne
         ui.add_space(6.0);
         match &plan.data {
             // Remplit la hauteur visible restante (marge basse de la carte : 21).
-            Some(data) => widgets::planning::show(ui, data, &days, photos, (bottom - ui.cursor().top() - 21.0).max(PLANNING_MIN_H)),
+            Some(data) => widgets::planning::show(ui, data, days, photos, (bottom - ui.cursor().top() - 21.0).max(PLANNING_MIN_H)),
             None => {
                 ui.spinner();
             }
@@ -190,6 +195,16 @@ fn legend(ui: &mut egui::Ui, label: &str, kind: &str, confirmed: bool) {
     ui.label(RichText::new(label).small().color(theme::TEXT_MUTED()));
     let (r, _) = ui.allocate_exact_size(vec2(18.0, 10.0), Sense::hover());
     widgets::planning::bar(ui.painter(), r, widgets::planning::color(kind), confirmed);
+    ui.add_space(6.0);
+}
+
+/// Légende d'un corps de métier (séances) : pastille à liseré, comme les blocs de la grille.
+fn corps_legend(ui: &mut egui::Ui, corps: &str) {
+    ui.label(RichText::new(crate::hyperplanning::corps_label(corps)).small().color(theme::TEXT_MUTED()));
+    let (r, _) = ui.allocate_exact_size(vec2(18.0, 10.0), Sense::hover());
+    let c = widgets::planning::corps_color(corps);
+    ui.painter().rect_filled(r, egui::CornerRadius::same(2), c.gamma_multiply(0.28));
+    ui.painter().rect_filled(r.with_max_x(r.left() + 3.0), egui::CornerRadius::same(1), c);
     ui.add_space(6.0);
 }
 

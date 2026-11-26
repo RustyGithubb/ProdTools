@@ -161,7 +161,7 @@ fn worker(shared: &Shared, done: &Sender<Reply>, agent: &ureq::Agent, ctx: &egui
 fn id_token(shared: &Shared, agent: &ureq::Agent) -> Result<String, String> {
     let mut tokens = shared.tokens.lock().map_err(|_| "Jeton indisponible.".to_string())?;
     if tokens.stale() {
-        let cfg = google_auth::Config::load()?;
+        let cfg = google_auth::Config::embedded();
         *tokens = google_auth::refresh(agent, &cfg, &tokens.refresh)?;
     }
     Ok(tokens.id_token.clone())

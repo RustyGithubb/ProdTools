@@ -49,13 +49,7 @@ impl Session {
     }
 
     fn start(&mut self, interactive: bool) {
-        let cfg = match Config::load() {
-            Ok(c) => c,
-            Err(e) => {
-                self.state = State::LoggedOut(Some(e));
-                return;
-            }
-        };
+        let cfg = Config::embedded();
         let (tx, rx) = channel();
         let ctx = self.ctx.clone();
         std::thread::spawn(move || {

@@ -61,7 +61,7 @@ impl Backdrop {
     }
 
     /// Dessine le fond ; renvoie (avancement du fondu 0..1, clic sur le fond).
-    fn show(&mut self, ctx: &egui::Context, id: &str) -> (f32, bool) {
+    pub fn show(&mut self, ctx: &egui::Context, id: &str) -> (f32, bool) {
         let screen = ctx.content_rect();
         if let Some((generation, img)) = self.shot.lock().ok().and_then(|mut s| s.take())
             && generation == self.generation

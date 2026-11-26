@@ -1,7 +1,8 @@
 //! OAuth 2.0 Google pour application de bureau (repris de WorkTable `src/google/auth.rs`) :
 //! redirection locale (127.0.0.1) + PKCE, autorisations d'identité seulement (`openid email profile`).
 //!
-//! - Identifiant OAuth : `data/google_oauth.json` (JSON « installed » téléchargé de Google Cloud).
+//! - Identifiant OAuth : intégré à l'exécutable à la compilation (voir `build.rs`) ; l'app
+//!   distribuée n'a besoin d'aucun fichier.
 //! - Jeton de rafraîchissement : Gestionnaire d'identification Windows (service `ProdTools`).
 //! - Ce qu'on garde en mémoire : le **jeton d'identité** (ID token, 1 h), envoyé au script à chaque appel.
 
@@ -17,26 +18,21 @@ use sha2::{Digest, Sha256};
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const SCOPES: &str = "openid email profile";
-const CONFIG_PATH: &str = "data/google_oauth.json";
 
 const KEYRING_SERVICE: &str = "ProdTools";
 const KEYRING_USER: &str = "google-refresh-token";
 
 /// Identifiant OAuth de l'app (client « Application de bureau »).
-#[derive(Clone, Deserialize)]
+#[derive(Clone)]
 pub struct Config {
-    pub client_id: String,
-    pub client_secret: String,
+    pub client_id: &'static str,
+    pub client_secret: &'static str,
 }
 
 impl Config {
-    pub fn load() -> Result<Config, String> {
-        #[derive(Deserialize)]
-        struct File {
-            installed: Config,
-        }
-        let text = std::fs::read_to_string(CONFIG_PATH).map_err(|_| format!("Identifiant OAuth introuvable ({CONFIG_PATH})."))?;
-        serde_json::from_str::<File>(&text).map(|f| f.installed).map_err(|e| format!("{CONFIG_PATH} illisible : {e}"))
+    /// Identifiant intégré à la compilation par `build.rs`.
+    pub fn embedded() -> Config {
+        Config { client_id: env!("PRODTOOLS_OAUTH_ID"), client_secret: env!("PRODTOOLS_OAUTH_SECRET") }
     }
 }
 
