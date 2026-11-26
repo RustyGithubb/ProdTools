@@ -4,11 +4,33 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod avatar;
+mod backend;
+mod calendar;
+mod google_auth;
+mod hyperplanning;
+mod liquid;
+mod net;
+mod overlay;
+mod panels;
+mod planning;
+mod projects;
+mod requests;
+mod screens;
+mod session;
+mod sidebar;
 mod theme;
+mod titlebar;
+mod widgets;
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_title("ProdTools").with_inner_size([1280.0, 800.0]).with_min_inner_size([880.0, 560.0]),
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("ProdTools")
+            .with_inner_size([1280.0, 800.0])
+            .with_min_inner_size([880.0, 560.0])
+            // Pas de cadre Windows : l'app dessine sa barre de titre (déplacement, boutons, bords).
+            .with_decorations(false),
         ..Default::default()
     };
     eframe::run_native(
@@ -16,7 +38,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             theme::apply(&cc.egui_ctx);
-            Ok(Box::new(app::ProdToolsApp::default()))
+            Ok(Box::new(app::ProdToolsApp::new(&cc.egui_ctx)))
         }),
     )
 }
