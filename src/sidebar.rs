@@ -2,7 +2,7 @@
 //! simplifiée : pas d'aperçu des notifications ni de galerie).
 //!
 //! - Pilule principale : logo « PT » (clic = choix du projet), filet, onglets du projet ouvert.
-//! - Pilule du bas : ⚙ Paramètres du projet, 🛡 Administration (selon les droits).
+//! - Pilule du bas : ⚙ Réglages (pour tous), 🛡 Administration (selon les droits).
 //! - Pilule Compte en haut à gauche : image du compte.
 //!
 //! Sélection « liquide », loupe au survol et petite animation au clic, comme dans WorkTable.
@@ -47,7 +47,7 @@ impl Tab {
 impl Bottom {
     fn label(self) -> &'static str {
         match self {
-            Bottom::Settings => "Paramètres du projet",
+            Bottom::Settings => "Réglages",
             Bottom::Admin => "Administration",
         }
     }

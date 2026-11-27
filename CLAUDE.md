@@ -82,7 +82,7 @@ App ProdTools (Rust) ────┘        vérifie jeton → e-mail → rôle 
 - ../build.rs : intègre l'identifiant OAuth à l'exécutable (variables `PRODTOOLS_OAUTH_ID` / `PRODTOOLS_OAUTH_SECRET`, sinon `data/google_oauth.json` ; compilation arrêtée s'il manque)
 - main.rs : démarrage (fenêtre sans cadre Windows)
 - app.rs : boucle principale structurée comme WorkTable : contenu (marge gauche `CONTENT_LEFT_INSET`), barre verticale, pilule du bas, pilule Compte, panneaux, barre de titre ; en-tête de projet (sur-titre = nom du projet, titre = onglet) ; `Tab` (Tableau de bord, Documents, Validation)
-- sidebar.rs : barre verticale en pilule (logo « PT » tournant = choix du projet, onglets, pastille « à traiter » sur Validation), pilule du bas (⚙ Paramètres du projet, 🛡 Administration), pilule Compte ; icônes vectorielles animées (repris de WorkTable)
+- sidebar.rs : barre verticale en pilule (logo « PT » tournant = choix du projet, onglets, pastille « à traiter » sur Validation), pilule du bas (⚙ Réglages pour tous, 🛡 Administration selon les droits), pilule Compte ; icônes vectorielles animées (repris de WorkTable)
 - titlebar.rs : barre de titre intégrée (déplacement, réduire / agrandir / fermer, redimensionnement), reprise de WorkTable
 - liquid.rs : surlignage « liquide » de la sélection (repris de WorkTable, réglages fixes)
 - hyperplanning.rs : client SOAP HyperPlanning LECTURE SEULE (repris de WorkTable), fil d'arrière-plan `Hpp` (classes, matières, séances via `CoursPromotionEntre2Dates`), accès reçu du script (mémoire seulement), récupération au plus 1×/h par période, test réel `cargo test live_m4_ga -- --ignored`
@@ -95,9 +95,10 @@ App ProdTools (Rust) ────┘        vérifie jeton → e-mail → rôle 
 - screens/picker.rs : choix du projet (Mes projets, Tous les projets pour un Master, Nouveau projet)
 - screens/new_project.rs : page de création (nom, quota, seuil, membres et rôles)
 - overlay.rs : panneaux superposés (fond flouté `Backdrop` : flou calculé en arrière-plan puis fondu ; `overlay_frame`, `panel`, `rule`, `section`, `blur` en entiers), repris de WorkTable
-- panels/project_settings.rs : panneau « Paramètres du projet » (pilule du bas ⚙) (Membres, Options, Droits selon mes droits)
+- panels/project_settings.rs : bloc « Projet » de l'Administration (Membres, Options et jours en plus, Droits, Follow ups ; chaque section selon mes droits sur le projet ouvert)
+- panels/settings.rs : panneau « Réglages » (pilule du bas ⚙, pour tous, dès la connexion) : Apparence (panels/appearance.rs : thème, polices, animations ; prefs.rs → data/prefs.json)
 - panels/account.rs : panneau Compte (pilule Compte) : image, nom, e-mail, badge Master, Changer de projet, Se déconnecter
-- panels/admin.rs : panneau « Administration » (Masters, pilule du bas 🛡) : Masters (donner, retirer = fondateur, renoncer), matrice par défaut, journal filtrable
+- panels/admin.rs : panneau « Administration » (pilule du bas 🛡, visible pour un Master ou avec un droit de gestion sur le projet ouvert) : bloc Projet, puis partie Masters seulement : Masters (donner, retirer = fondateur, renoncer), matrice par défaut, e-mails, HyperPlanning, journal filtrable
 - panels/request_form.rs : dépôt congé / absence / absence pour un étudiant (calendrier intégré, demi-journée, règlement)
 - panels/justificatif.rs : dépôt d'un justificatif (absence concernée, fichier PDF/JPG/PNG ≤ 20 Mo, base64)
 - screens/dashboard.rs : tableau de bord (en haut : absents du jour + boutons de dépôt à gauche, carte du compteur « N +B » à droite ; en bas : grand planning d'une semaine qui remplit la hauteur visible, légende congés / absences / corps ; Mes demandes repliable)

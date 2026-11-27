@@ -73,6 +73,34 @@ pub fn forget_refresh_token() {
     }
 }
 
+/// Jeton du compte actif remplacé par celui d'un autre compte déjà connecté sur ce PC.
+pub fn set_refresh_token(token: &str) -> Result<(), String> {
+    entry()?.set_password(token).map_err(|e| format!("Jeton non enregistré : {e}"))
+}
+
+// Comptes déjà connectés sur ce PC (changement de compte sans repasser par le navigateur) : un
+// jeton de rafraîchissement par compte, dans le même coffre.
+
+fn account_entry(email: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYRING_SERVICE, &format!("account:{}", email.to_lowercase())).map_err(|e| e.to_string())
+}
+
+pub fn remember_account(email: &str, refresh: &str) {
+    if let Ok(e) = account_entry(email) {
+        let _ = e.set_password(refresh);
+    }
+}
+
+pub fn account_token(email: &str) -> Option<String> {
+    account_entry(email).ok()?.get_password().ok().filter(|t| !t.trim().is_empty())
+}
+
+pub fn forget_account(email: &str) {
+    if let Ok(e) = account_entry(email) {
+        let _ = e.delete_credential();
+    }
+}
+
 // --- Flux de connexion -----------------------------------------------------
 
 fn random_string(bytes: usize) -> String {

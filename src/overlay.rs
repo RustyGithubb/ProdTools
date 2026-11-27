@@ -31,6 +31,8 @@ pub struct Backdrop {
     opened_at: Option<Instant>,
     /// Arrivée de l'image floutée (début de son fondu).
     texture_at: Option<Instant>,
+    /// Ouverture : le fond passe une fois au premier plan (voir [`panel`]).
+    raise: bool,
 }
 
 impl Backdrop {
@@ -39,6 +41,7 @@ impl Backdrop {
         self.texture = None;
         self.texture_at = None;
         self.opened_at = Some(Instant::now());
+        self.raise = true;
         self.generation += 1;
         let generation = self.generation;
         let slot = self.shot.clone();
@@ -62,6 +65,12 @@ impl Backdrop {
 
     /// Dessine le fond ; renvoie (avancement du fondu 0..1, clic sur le fond).
     pub fn show(&mut self, ctx: &egui::Context, id: &str) -> (f32, bool) {
+        self.show_in(ctx, id, egui::Order::Tooltip)
+    }
+
+    /// Même fond, à un autre niveau (panneaux : `Foreground`, pour que leurs listes déroulantes
+    /// s'ouvrent devant eux).
+    pub fn show_in(&mut self, ctx: &egui::Context, id: &str, order: egui::Order) -> (f32, bool) {
         let screen = ctx.content_rect();
         if let Some((generation, img)) = self.shot.lock().ok().and_then(|mut s| s.take())
             && generation == self.generation
@@ -76,7 +85,7 @@ impl Backdrop {
             ctx.request_repaint();
         }
         let mut clicked = false;
-        egui::Area::new(egui::Id::unique(id)).order(egui::Order::Tooltip).fixed_pos(screen.min).show(ctx, |ui| {
+        egui::Area::new(egui::Id::unique(id)).order(order).fixed_pos(screen.min).show(ctx, |ui| {
             let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
             let p = ui.painter();
             if let Some(t) = &self.texture {
@@ -90,27 +99,46 @@ impl Backdrop {
     }
 }
 
-/// Cadre de la boîte d'un panneau.
+/// Cadre de la boîte d'un panneau. Fond = surface du thème choisi (légèrement transparente), jamais
+/// une couleur fixe : le panneau change avec le thème (clair ou sombre).
 pub fn overlay_frame() -> egui::Frame {
+    let s = theme::SURFACE();
     egui::Frame::new()
-        .fill(Color32::from_rgba_premultiplied(0x1C, 0x1C, 0x1C, 0xF4))
+        .fill(Color32::from_rgba_unmultiplied(s.r(), s.g(), s.b(), 0xF4))
         .stroke(Stroke::new(1.0, theme::overlay(28)))
         .corner_radius(CornerRadius::same(16))
         .shadow(egui::Shadow { offset: [0, 18], blur: 48, spread: 0, color: Color32::from_black_alpha(170) })
         .inner_margin(egui::Margin::same(14))
 }
 
-/// Panneau complet : fond, boîte, en-tête fixe, corps qui défile. Renvoie `true` s'il faut fermer.
+/// Panneau complet : fond, boîte de 640 px, en-tête fixe, corps qui défile. Renvoie `true` s'il
+/// faut fermer.
 pub fn panel(ctx: &egui::Context, bg: &mut Backdrop, id: &str, header: impl FnOnce(&mut egui::Ui), body: impl FnOnce(&mut egui::Ui)) -> bool {
-    let (k, mut close) = bg.show(ctx, &format!("{id}_backdrop"));
-    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+    panel_with(ctx, bg, id, false, header, body)
+}
+
+/// Même panneau, large comme les Réglages de WorkTable (16 % de marge de chaque côté) : listes,
+/// tableaux de droits, matières.
+pub fn wide_panel(ctx: &egui::Context, bg: &mut Backdrop, id: &str, header: impl FnOnce(&mut egui::Ui), body: impl FnOnce(&mut egui::Ui)) -> bool {
+    panel_with(ctx, bg, id, true, header, body)
+}
+
+fn panel_with(ctx: &egui::Context, bg: &mut Backdrop, id: &str, wide: bool, header: impl FnOnce(&mut egui::Ui), body: impl FnOnce(&mut egui::Ui)) -> bool {
+    // Niveau Foreground (comme les Réglages de WorkTable) : les listes déroulantes (rôles, corps
+    // de métier, filtres…) s'ouvrent au-dessus du panneau, pas dessous.
+    let backdrop_id = format!("{id}_backdrop");
+    let (k, mut close) = bg.show_in(ctx, &backdrop_id, egui::Order::Foreground);
+    // Liste ouverte : Échap et le clic à côté la ferment, elle, pas le panneau.
+    if egui::Popup::is_any_open(ctx) {
+        close = false;
+    } else if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         close = true;
     }
     let screen = ctx.content_rect();
-    let w = 640.0_f32.min(screen.width() - 40.0);
+    let w = if wide { screen.width() * (1.0 - 2.0 * 0.16) } else { 640.0_f32.min(screen.width() - 40.0) };
     let top = screen.top() + screen.height() * 0.16 - (1.0 - k) * 12.0;
     let box_id = egui::Id::unique(id);
-    egui::Area::new(box_id).order(egui::Order::Tooltip).fixed_pos(Pos2::new(screen.center().x - w / 2.0, top)).show(ctx, |ui| {
+    egui::Area::new(box_id).order(egui::Order::Foreground).fixed_pos(Pos2::new(screen.center().x - w / 2.0, top)).show(ctx, |ui| {
         ui.multiply_opacity(k);
         overlay_frame().show(ui, |ui| {
             ui.set_width(w - 28.0);
@@ -121,8 +149,14 @@ pub fn panel(ctx: &egui::Context, bg: &mut Backdrop, id: &str, header: impl FnOn
             egui::ScrollArea::vertical().min_scrolled_height(h).max_height(h).auto_shrink([false, false]).show(ui, body);
         });
     });
-    // Le fond cliqué passe au premier plan de son niveau : la boîte reste au-dessus.
-    ctx.move_to_top(egui::LayerId::new(egui::Order::Tooltip, box_id));
+    let backdrop = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(&backdrop_id));
+    // À l'ouverture, le fond passe devant les pilules (même niveau) ; ensuite les listes
+    // déroulantes ouvertes plus tard restent devant lui.
+    if std::mem::take(&mut bg.raise) {
+        ctx.move_to_top(backdrop);
+    }
+    // La boîte reste juste au-dessus de son fond, même après un clic sur le fond.
+    ctx.set_sublayer(backdrop, egui::LayerId::new(egui::Order::Foreground, box_id));
     close
 }
 

@@ -1,7 +1,7 @@
 //! Boucle principale, structurée comme WorkTable :
 //! 1. Contenu en pleine fenêtre (marge gauche réservée à la barre flottante).
 //! 2. Barre verticale en pilule : logo (choix du projet) + onglets du projet ouvert.
-//! 3. Pilule du bas : ⚙ Paramètres du projet, 🛡 Administration.
+//! 3. Pilule du bas : ⚙ Réglages (pour tous), 🛡 Administration (gestion du projet selon les droits, partie Masters).
 //! 4. Pilule Compte en haut à gauche → panneau Compte.
 //! 5. Barre de titre intégrée (fenêtre sans cadre Windows).
 
@@ -9,6 +9,7 @@ use crate::avatar::{Avatar, Photos};
 use crate::backend::Whoami;
 use crate::hyperplanning::{self, Hpp};
 use crate::net::Net;
+use crate::prefs::Prefs;
 
 /// Clé de la demande d'accès HyperPlanning.
 const HPP_ACCESS: &str = "hppAccess";
@@ -18,6 +19,7 @@ use crate::panels::admin::{self, AdminPanel};
 use crate::panels::justificatif::{self, Justificatif};
 use crate::panels::project_settings::{self, ProjectSettings};
 use crate::panels::request_form::{self, RequestForm};
+use crate::panels::settings::AppSettings;
 use crate::planning::{self, Planning};
 use crate::projects::{self, Projects, role_label};
 use crate::reader::Reader;
@@ -73,19 +75,72 @@ pub struct ProdToolsApp {
     avatar: Avatar,
     account: AccountPanel,
     conn: Option<Conn>,
+    /// Apparence (Réglages › Apparence) ; `applied` : dernière version appliquée.
+    prefs: Prefs,
+    /// Panneau Réglages (pilule ⚙️) : réglages de l'app pour tous.
+    app_settings: AppSettings,
+    applied: Prefs,
+    /// Réglages modifiés, enregistrés une demi-seconde après la dernière modification.
+    prefs_dirty: Option<std::time::Instant>,
 }
 
 impl ProdToolsApp {
     pub fn new(ctx: &egui::Context) -> Self {
-        ProdToolsApp { session: Session::new(ctx), avatar: Avatar::default(), account: AccountPanel::default(), conn: None }
+        let prefs = Prefs::load();
+        theme::set_theme(ctx, prefs.theme);
+        theme::set_fonts(ctx, &prefs.fonts);
+        ProdToolsApp {
+            session: Session::new(ctx),
+            avatar: Avatar::default(),
+            account: AccountPanel::default(),
+            conn: None,
+            applied: prefs.clone(),
+            prefs,
+            prefs_dirty: None,
+            app_settings: AppSettings::default(),
+        }
+    }
+
+    /// Thème et polices appliqués dès qu'ils changent ; enregistrement différé (pas à chaque
+    /// image pendant le glisser d'un curseur).
+    fn apply_prefs(&mut self, ctx: &egui::Context) {
+        if self.prefs != self.applied {
+            if self.prefs.theme != self.applied.theme {
+                theme::set_theme(ctx, self.prefs.theme);
+            }
+            if self.prefs.fonts != self.applied.fonts {
+                theme::set_fonts(ctx, &self.prefs.fonts);
+            }
+            self.applied = self.prefs.clone();
+            self.prefs_dirty = Some(std::time::Instant::now());
+        }
+        if let Some(t) = self.prefs_dirty {
+            let wait = std::time::Duration::from_millis(500);
+            if t.elapsed() >= wait && !ctx.input(|i| i.pointer.any_down()) {
+                self.prefs_dirty = None;
+                self.prefs.save();
+            } else {
+                ctx.request_repaint_after(wait.saturating_sub(t.elapsed()).max(std::time::Duration::from_millis(50)));
+            }
+        }
     }
 }
 
 impl eframe::App for ProdToolsApp {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.prefs_dirty.take().is_some() {
+            self.prefs.save();
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.session.tick();
+        crate::liquid::set_settings(ui.ctx(), self.prefs.animation);
         let window = ui.ctx().content_rect();
         let mut logout = false;
+        // Autre compte : ajout (navigateur) ou compte déjà connecté sur ce PC.
+        let mut add_account = false;
+        let mut switch_to: Option<String> = None;
         let mut new_me = None;
 
         // 1. Contenu (marges de WorkTable : la barre flottante ne recouvre jamais le contenu).
@@ -162,10 +217,11 @@ impl eframe::App for ProdToolsApp {
             let mut go_home = false;
             let mut nav_tab = None;
             let mut bottom = Vec::new();
-            if detail.is_some_and(project_settings::visible) {
-                bottom.push(Bottom::Settings);
-            }
-            if me.role.is_some() {
+            let master = me.role.is_some();
+            // Réglages de l'app : pour tous, dès qu'on est connecté (même sans projet ouvert).
+            bottom.push(Bottom::Settings);
+            // Administration : Master, ou droit de gestion sur le projet ouvert.
+            if master || detail.is_some_and(project_settings::visible) {
                 bottom.push(Bottom::Admin);
             }
             let (current, tabs, badges) = match (&conn.screen, detail) {
@@ -188,7 +244,7 @@ impl eframe::App for ProdToolsApp {
                 Some(Nav::Tab(t)) => nav_tab = Some(t),
                 None => {}
             }
-            let active = if conn.settings.open {
+            let active = if self.app_settings.open {
                 Some(Bottom::Settings)
             } else if conn.admin.open {
                 Some(Bottom::Admin)
@@ -196,12 +252,13 @@ impl eframe::App for ProdToolsApp {
                 None
             };
             match sidebar::bottom_buttons(&ctx, window, &bottom, active) {
-                Some(Bottom::Settings) => {
+                Some(Bottom::Settings) => self.app_settings.toggle(&ctx),
+                Some(Bottom::Admin) => {
                     if let Some(d) = detail {
-                        conn.settings.toggle(&ctx, d);
+                        conn.settings.prepare(d);
                     }
+                    conn.admin.toggle(&ctx, &conn.net, master);
                 }
-                Some(Bottom::Admin) => conn.admin.toggle(&ctx, &conn.net),
                 None => {}
             }
             // 4. Pilule Compte et panneaux superposés.
@@ -212,17 +269,23 @@ impl eframe::App for ProdToolsApp {
             if sidebar::account_button(&ctx, window, self.account.is_open(), |p, c, r| avatar.paint(p, c, r, &name)) {
                 self.account.toggle(&ctx);
             }
-            if let Some(d) = detail {
-                conn.settings.show(&ctx, d, &conn.net, &mut conn.hpp);
-            }
+            self.app_settings.show(&ctx, &mut self.prefs);
             let status = admin::HppStatus { available: conn.hpp.available(), access_error: conn.hpp.access_error.clone(), test: conn.hpp.test.clone() };
-            conn.admin.show(&ctx, &conn.net, &status);
+            // Administration : gestion du projet ouvert (selon les droits), puis partie Masters.
+            let (block, net, hpp) = (&mut conn.settings, &conn.net, &mut conn.hpp);
+            conn.admin.show(&ctx, net, &status, |ui| {
+                if let Some(d) = detail {
+                    block.ui(ui, d, net, hpp);
+                }
+            });
             if std::mem::take(&mut conn.admin.test_requested) {
                 conn.hpp.test();
             }
             match self.account.show(&ctx, &me, &self.avatar, detail.map(|d| d.nom.as_str())) {
                 Some(account::Action::ChangeProject) => go_home = true,
                 Some(account::Action::Logout) => logout = true,
+                Some(account::Action::AddAccount) => add_account = true,
+                Some(account::Action::Switch(email)) => switch_to = Some(email),
                 None => {}
             }
             if go_home {
@@ -234,6 +297,7 @@ impl eframe::App for ProdToolsApp {
 
         // 5. Barre de titre intégrée : déplacement, réduire / agrandir / fermer, redimensionnement.
         crate::titlebar::show(ui.ctx(), window);
+        self.apply_prefs(ui.ctx());
 
         if let Some(me) = new_me {
             self.session.set_me(me);
@@ -242,6 +306,15 @@ impl eframe::App for ProdToolsApp {
             self.account.close();
             self.conn = None;
             self.session.logout();
+        }
+        // Changement de compte : les données du compte actuel sont oubliées (autre identité).
+        if add_account || switch_to.is_some() {
+            self.account.close();
+            self.conn = None;
+            match switch_to {
+                Some(email) => self.session.switch(&email),
+                None => self.session.add_account(),
+            }
         }
     }
 }
@@ -364,7 +437,6 @@ impl Conn {
     /// Retour au choix du projet.
     fn go_home(&mut self) {
         self.projects.open = None;
-        self.settings.open = false;
         self.screen = Screen::Picker;
     }
 

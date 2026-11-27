@@ -93,6 +93,8 @@ pub enum Event {
 pub struct AdminPanel {
     pub open: bool,
     bg: Backdrop,
+    /// Compte Master à l'ouverture : partie ProdTools visible.
+    master: bool,
     error: Option<String>,
     pending: usize,
     overview: Option<Overview>,
@@ -126,16 +128,20 @@ fn short_date(iso: &str) -> String {
 }
 
 impl AdminPanel {
-    pub fn toggle(&mut self, ctx: &egui::Context, net: &Net) {
+    /// `master` : le compte est Master (sinon rien n'est demandé au script pour la partie ProdTools).
+    pub fn toggle(&mut self, ctx: &egui::Context, net: &Net, master: bool) {
         if self.open {
             self.close();
             return;
         }
         self.open = true;
+        self.master = master;
         self.error = None;
         self.confirm = None;
         self.bg.start(ctx);
-        self.reload(net);
+        if master {
+            self.reload(net);
+        }
     }
 
     fn close(&mut self) {
@@ -206,20 +212,27 @@ impl AdminPanel {
         Some(None)
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, net: &Net, hpp: &HppStatus) {
+    /// `project` dessine la gestion du projet ouvert (selon les droits) ; la partie ProdTools
+    /// (Masters, matrice, e-mails, HyperPlanning, journal) n'est montrée qu'à un Master.
+    pub fn show(&mut self, ctx: &egui::Context, net: &Net, hpp: &HppStatus, project: impl FnOnce(&mut egui::Ui)) {
         if !self.open {
             return;
         }
+        let master = self.master;
         let mut requests: Vec<(&'static str, &'static str, Value)> = Vec::new();
         let mut reload_journal = false;
         let pending = self.pending > 0;
-        let close = overlay::panel(
+        let close = overlay::wide_panel(
             ctx,
             &mut self.bg,
             "admin_panel",
             |ui| {
+                // Comme les Réglages de WorkTable : sur-titre discret, titre en dessous.
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Administration").font(theme::title_font(18.0)).color(theme::TEXT()));
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("ProdTools").small().color(theme::TEXT_FAINT()));
+                        ui.label(RichText::new("Administration").font(theme::title_font(18.0)).color(theme::TEXT()));
+                    });
                     if pending {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.spinner());
                     }
@@ -229,6 +242,22 @@ impl AdminPanel {
                 }
             },
             |ui| {
+                // 1. Projet ouvert : sections selon les droits du compte sur ce projet.
+                let before = ui.cursor().top();
+                project(ui);
+                let has_project = ui.cursor().top() > before;
+                // 2. ProdTools : Masters seulement (les autres ne voient rien de cette partie).
+                if !master {
+                    if !has_project {
+                        ui.label(RichText::new("Aucune gestion disponible ici.").color(theme::TEXT_MUTED()));
+                    }
+                    return;
+                }
+                if has_project {
+                    overlay::rule(ui);
+                }
+                ui.label(RichText::new("ProdTools · Masters").small().color(theme::TEXT_FAINT()));
+                ui.add_space(4.0);
                 let Some(o) = &self.overview else {
                     ui.label(RichText::new("Chargement…").color(theme::TEXT_MUTED()));
                     return;
@@ -371,7 +400,7 @@ fn journal(ui: &mut egui::Ui, o: &Overview, entries: &[Entry], filter: &mut Opti
     if entries.is_empty() {
         ui.label(RichText::new("Aucune entrée.").color(theme::TEXT_MUTED()));
     }
-    egui::Grid::new("journal").num_columns(4).spacing([12.0, 4.0]).striped(true).show(ui, |ui| {
+    egui::Grid::new("journal").num_columns(4).spacing([16.0, 6.0]).striped(true).show(ui, |ui| {
         for e in entries {
             ui.label(RichText::new(short_date(&e.date)).small().color(theme::TEXT_MUTED()));
             ui.label(RichText::new(&e.email).small());
@@ -392,15 +421,15 @@ fn mail(ui: &mut egui::Ui, m: &MailSettings, draft: &mut (String, String, String
     );
     ui.add_space(6.0);
     ui.add_enabled_ui(m.editable, |ui| {
-        egui::Grid::new("mail_settings").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+        egui::Grid::new("mail_settings").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
             ui.label("Expéditeur");
-            ui.add(egui::TextEdit::singleline(&mut draft.0).desired_width(360.0));
+            ui.add(egui::TextEdit::singleline(&mut draft.0).desired_width(ui.available_width()));
             ui.end_row();
             ui.label("Sujet");
-            ui.add(egui::TextEdit::singleline(&mut draft.1).desired_width(360.0));
+            ui.add(egui::TextEdit::singleline(&mut draft.1).desired_width(ui.available_width()));
             ui.end_row();
             ui.label("Corps");
-            ui.add(egui::TextEdit::multiline(&mut draft.2).desired_rows(6).desired_width(360.0));
+            ui.add(egui::TextEdit::multiline(&mut draft.2).desired_rows(6).desired_width(ui.available_width()));
             ui.end_row();
         });
     });
@@ -429,16 +458,16 @@ fn hyperplanning_section(ui: &mut egui::Ui, h: &HppSettings, draft: &mut (String
             .color(theme::TEXT_FAINT()),
     );
     ui.add_space(6.0);
-    egui::Grid::new("hpp_settings").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+    egui::Grid::new("hpp_settings").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
         ui.label("Adresse");
-        ui.add(egui::TextEdit::singleline(&mut draft.0).hint_text("http://serveur:8086/hpsw").desired_width(340.0));
+        ui.add(egui::TextEdit::singleline(&mut draft.0).hint_text("http://serveur:8086/hpsw").desired_width(ui.available_width()));
         ui.end_row();
         ui.label("Identifiant");
-        ui.add(egui::TextEdit::singleline(&mut draft.1).desired_width(340.0));
+        ui.add(egui::TextEdit::singleline(&mut draft.1).desired_width(ui.available_width()));
         ui.end_row();
         ui.label("Mot de passe");
         let hint = if h.password_set { "•••••• (laisser vide pour ne pas le changer)" } else { "Mot de passe" };
-        ui.add(egui::TextEdit::singleline(&mut draft.2).password(true).hint_text(hint).desired_width(340.0));
+        ui.add(egui::TextEdit::singleline(&mut draft.2).password(true).hint_text(hint).desired_width(ui.available_width()));
         ui.end_row();
     });
     let changed = draft.0 != h.url || draft.1 != h.login || !draft.2.is_empty();

@@ -26,11 +26,14 @@ pub struct Session {
     pub state: State,
     rx: Option<Receiver<Outcome>>,
     ctx: egui::Context,
+    /// Ajout ou changement de compte en cours : jeton du compte d'avant, remis comme jeton actif
+    /// et rouvert si la tentative échoue (refus, réseau, navigateur fermé).
+    previous: Option<String>,
 }
 
 impl Session {
     pub fn new(ctx: &egui::Context) -> Session {
-        let mut s = Session { state: State::LoggedOut(None), rx: None, ctx: ctx.clone() };
+        let mut s = Session { state: State::LoggedOut(None), rx: None, ctx: ctx.clone(), previous: None };
         if google_auth::stored_refresh_token().is_some() {
             s.start(false);
         }
@@ -42,7 +45,35 @@ impl Session {
         self.start(true);
     }
 
+    /// « Connecter un nouveau compte » : navigateur ; le compte actuel reste sur ce PC.
+    pub fn add_account(&mut self) {
+        self.previous = google_auth::stored_refresh_token();
+        self.start(true);
+    }
+
+    /// Ouvre un autre compte déjà connecté sur ce PC (sans navigateur).
+    pub fn switch(&mut self, email: &str) {
+        let previous = google_auth::stored_refresh_token();
+        match google_auth::account_token(email).map(|t| google_auth::set_refresh_token(&t)) {
+            Some(Ok(())) => {
+                self.previous = previous;
+                self.start(false);
+            }
+            Some(Err(e)) => self.state = State::LoggedOut(Some(e)),
+            None => {
+                // Jeton perdu : ce compte doit repasser par le navigateur.
+                crate::accounts::forget(email);
+                self.state = State::LoggedOut(Some(format!("Reconnecte {email} avec Google.")));
+            }
+        }
+    }
+
+    /// Déconnexion du compte ouvert : retiré de ce PC (les autres comptes restent).
     pub fn logout(&mut self) {
+        if let State::Connected { me, .. } = &self.state {
+            google_auth::forget_account(&me.email);
+            crate::accounts::forget(&me.email);
+        }
         google_auth::forget_refresh_token();
         self.rx = None;
         self.state = State::LoggedOut(None);
@@ -74,18 +105,29 @@ impl Session {
         let Some(rx) = &self.rx else { return };
         match rx.try_recv() {
             Ok(Ok((tokens, me))) => {
+                // Compte gardé sur ce PC (bulles du panneau Compte).
+                google_auth::remember_account(&me.email, &tokens.refresh);
+                crate::accounts::remember(&me);
                 self.state = State::Connected { me, tokens };
                 self.rx = None;
+                self.previous = None;
             }
-            Ok(Err(e)) => {
-                self.state = State::LoggedOut(Some(e));
-                self.rx = None;
-            }
+            Ok(Err(e)) => self.failed(e),
             Err(TryRecvError::Empty) => {}
-            Err(TryRecvError::Disconnected) => {
-                self.state = State::LoggedOut(Some("Connexion interrompue".into()));
-                self.rx = None;
-            }
+            Err(TryRecvError::Disconnected) => self.failed("Connexion interrompue".into()),
+        }
+    }
+
+    fn failed(&mut self, e: String) {
+        self.rx = None;
+        // Ajout ou changement de compte raté : le jeton actif a pu être remplacé par celui du compte
+        // essayé ; celui du compte d'avant est remis, puis ce compte est rouvert.
+        if let Some(prev) = self.previous.take()
+            && google_auth::set_refresh_token(&prev).is_ok()
+        {
+            self.start(false);
+        } else {
+            self.state = State::LoggedOut(Some(e));
         }
     }
 }

@@ -3,6 +3,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accounts;
 mod app;
 mod avatar;
 mod backend;
@@ -15,6 +16,7 @@ mod net;
 mod overlay;
 mod panels;
 mod planning;
+mod prefs;
 mod projects;
 mod reader;
 mod requests;
